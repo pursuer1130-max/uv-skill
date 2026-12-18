@@ -37,6 +37,36 @@ async function command([op='status',...argv]) {
     if(argv.length<min || argv.length>max) throw Error('INVALID_ARGUMENTS');
   };
   switch(op) {
+    case 'camera': {
+      requireArgs(0);
+      const ps=path.join(process.env.SystemRoot,'System32/WindowsPowerShell/v1.0/powershell.exe');
+      const query=String.raw`
+        $ErrorActionPreference='Stop'
+        $dll='C:\Program Files\I-TEK OptoElectronics\IKapLibrary\Dll\C\x64\IKapC.dll'
+        if(!(Test-Path -LiteralPath $dll -PathType Leaf)){throw 'SDK_MISSING'}
+        $env:PATH=(Split-Path -Parent $dll)+';'+$env:PATH
+        Add-Type -TypeDefinition @'
+using System.Runtime.InteropServices;
+public static class UVIKap {
+ const string Lib=@"C:\Program Files\I-TEK OptoElectronics\IKapLibrary\Dll\C\x64\IKapC.dll";
+ [DllImport(Lib)] public static extern uint ItkManInitialize();
+ [DllImport(Lib)] public static extern uint ItkManGetDeviceCount(out uint count);
+ [DllImport(Lib)] public static extern uint ItkManTerminate();
+}
+'@
+        $init=[UVIKap]::ItkManInitialize()
+        if($init -ne 0){@{stage='init';code=$init}|ConvertTo-Json -Compress;exit}
+        try{[uint32]$count=0;$rc=[UVIKap]::ItkManGetDeviceCount([ref]$count)}
+        finally{$end=[UVIKap]::ItkManTerminate()}
+        if($rc -ne 0 -or $end -ne 0){@{stage='enumerate';code=$rc;terminate=$end}|ConvertTo-Json -Compress;exit}
+        @{visibleCameras=$count;opened=0;capture=$false}|ConvertTo-Json -Compress`;
+      const result=require('node:child_process').spawnSync(ps,['-NoProfile','-NonInteractive','-Command',query],
+        {windowsHide:true,encoding:'utf8',timeout:30000,cwd:process.env.SystemRoot});
+      if(result.status!==0)throw Error('IKAP_SDK_UNAVAILABLE');
+      const report=JSON.parse(result.stdout);
+      if(report.stage)process.exitCode=1;
+      return report;
+    }
     case 'apps': {
       requireArgs(0);
       const ps=path.join(process.env.SystemRoot,'System32/WindowsPowerShell/v1.0/powershell.exe');
@@ -75,7 +105,7 @@ async function command([op='status',...argv]) {
     }
     case 'capabilities':
       requireArgs(0);
-      return {desktop:false,passive:['apps','status','wait','receipt'],offline:['artwork','templates','digest'],
+      return {desktop:false,passive:['apps','status','wait','receipt'],sdk:['camera'],offline:['artwork','templates','digest'],
         localRIP:['plan','confirm','submit','settle'],destination:'127.0.0.1:9100',nativeUnavailable:unsupported};
     case 'artwork': {
       requireArgs(1);

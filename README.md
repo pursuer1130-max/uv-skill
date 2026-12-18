@@ -63,3 +63,7 @@ node scripts/uv_hybrid.cjs license
 维护者：[pursuer1130-max](https://github.com/pursuer1130-max)。源码声明：Proprietary，见 [LICENSE](LICENSE)。
 
 仓库创建时的项目介绍保存在 [原始项目说明](docs/PROJECT-OVERVIEW.md)。
+
+## 相机 SDK 查询
+
+从 Skill 目录运行 `node scripts/uv_port.cjs camera`，使用本机 I-TEK IKapC x64 SDK 枚举相机数量。不会打开设备或触发采集。SDK 不随包分发。此命令不能启动 PrintExp 扫描。
