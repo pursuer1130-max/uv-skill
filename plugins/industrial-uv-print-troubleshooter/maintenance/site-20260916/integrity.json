@@ -386,7 +386,7 @@
     },
     {
       "path": "skills/industrial-uv-print-troubleshooter/SKILL.md",
-      "sha256": "cd0f985fbda09aa5ca91a5f4d3380cc6dc5d25b26365b75876941d45e46caf1e"
+      "sha256": "0070c7c8af908f7077e390d41af23b3c6e2dc5544ca95aa895a75b61368232bf"
     },
     {
       "path": "skills/industrial-uv-print-troubleshooter/tests/desktop_command_lifecycle.test.cjs",
@@ -478,7 +478,7 @@
     },
     {
       "path": "skills/industrial-uv-print-troubleshooter/scripts/uv_port.cjs",
-      "sha256": "084bfb306974c87846280294de77d418c0213203e6edbd79c929369bcac4553a"
+      "sha256": "0789c880c859b29ec6fd4dc585e759903401c856177b7c53f28d31e50386d81f"
     },
     {
       "path": "skills/industrial-uv-print-troubleshooter/scripts/uv_port_events.cjs",

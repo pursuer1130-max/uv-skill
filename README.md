@@ -67,3 +67,20 @@ node scripts/uv_hybrid.cjs license
 ## 相机 SDK 查询
 
 从 Skill 目录运行 `node scripts/uv_port.cjs camera`，使用本机 I-TEK IKapC x64 SDK 枚举相机数量。不会打开设备或触发采集。SDK 不随包分发。此命令不能启动 PrintExp 扫描。
+
+## UV-AI 作业中心
+
+在 Skill 目录运行 `node scripts/uv_port.cjs studio` 一次返回软件、接收端、日志和本地作业摘要。只用原生接口，无桌面回退。以下子命令接在 `node scripts/uv_port.cjs` 后。
+
+| 子命令 | 用途 |
+|---|---|
+| `camera` | 通过 IKapC SDK 枚举相机，不采集 |
+| `ps-copy` | 已获导出许可时从正在运行的 Photoshop 唯一打开文档保存 TIFF 副本。仅在确认本地作业目录未受监听时使用。失败先查 queue，不重复导出 |
+| `prepare "绝对路径.tif"` | 复制本机已有 TIFF 并预检，不改原图 |
+| `queue`、`job ID` | 查看最近 12 个任务或指定任务。作业 ID 为 32 位小写十六进制 |
+| `hold ID`、`release ID`、`withdraw ID` | 暂停、恢复或撤回本地准备流程。撤回保留文件。只影响本地作业记录，不控制 RIIN、PrintExp、独立投递计划或机台 |
+| `collect-prn ID "完整路径\ID.prn"` | 检查 RIIN 文件模式的同名输出。复核原图、输出时间和两次哈希，进入 rip_review，不能据此认定通道和套位正确 |
+
+作业副本在 `%USERPROFILE%\AppData\Local\UVSkill\studio\ID\ID.tif`。该目录须在所有监听目录之外。图稿预检不能代替印前验收。RIIN 需具备当前机型和曲线、启用的文件输出方案及独立 PRN 目录。未核实方案时不要写入热文件夹。仅接收已生成的同名 PRN，不自动向机器发送。在 rip_review 阶段核对通道、方向、尺寸、套位和对应关系。投递另按原生端口流程确认，禁止对已暂停或撤回的作业创建或执行投递计划。
+
+没有可用原生协议时不做窗口控制。扫描、建模、套图、画布打印和设备队列控制仍需适用的 PrintExp 软件接口。
