@@ -159,13 +159,49 @@ function gatewayCall(action){
     req.end();
   });
 }
-function serveGateway(files){
+async function watchLocate(files){
+  const fingerprint=()=>{
+    const s=io.lstatSync(files[0],{bigint:true});
+    check(s.isFile(),'SCAN_FILE_REQUIRED');
+    return [s.ino,s.size,s.mtimeNs].join(':');
+  };
+  const initial=fingerprint();
+  const deadline=Date.now()+30000;
+  let candidate='',stable=0;
+  while(Date.now()<deadline){
+    await new Promise(done=>setTimeout(done,500));
+    let current;
+    try{current=fingerprint();}catch(e){if(e.code==='ENOENT'){stable=0;continue;}throw e;}
+    if(current===initial||current!==candidate){stable=0;candidate=current;continue;}
+    if(++stable<4)continue;
+    const f=io.openSync(files[0],'r');
+    const trailer=Buffer.alloc(12);
+    try{
+      const size=io.fstatSync(f).size;
+      if(size<32||io.readSync(f,trailer,0,12,size-12)!==12||
+         trailer.toString('hex')!=='0000000049454e44ae426082')continue;
+    }finally{io.closeSync(f);}
+    const report=await runOperation('vision',['locate',...files]);
+    check(fingerprint()===candidate,'SCAN_CHANGED_DURING_MATCH');
+    return {...report,newScanFile:true,scanTriggered:false};
+  }
+  return {status:'no_new_scan',newScanFile:false,scanTriggered:false};
+}
+function serveGateway(files,planId=null){
+  if(planId!==null){
+    const receipt=jobs.receipt(planId);
+    check(receipt.confirmed&&!receipt.attempted&&!jobs.pending(),'CONFIRMED_UNUSED_PLAN_REQUIRED');
+  }
+
+
   check(files.length===0||files.length===3,'GATEWAY_INPUTS');
   for(const p of files)check(/^[a-z]:[\\/]/i.test(p)&&io.lstatSync(p).isFile(),'LOCAL_INPUT_REQUIRED');
   const key=crypt.randomBytes(32),used=new Map();
   const commands=new Map(['status','queue','camera','apps'].map(k=>[k,[k]]));
   if(files.length)commands.set('locate',['vision','locate',...files]);
-  let busy=false;
+  if(files.length)commands.set('watch-locate',['watch-locate',...files]);
+  if(planId){commands.set('print',['submit',planId]);commands.set('receipt',['receipt',planId]);}
+  let busy=false,spent=false;
   const server=http.createServer({requestTimeout:5000,headersTimeout:5000,maxHeaderSize:2048},(req,res)=>{
     res.setHeader('Connection','close');res.setHeader('Cache-Control','no-store');
     res.setHeader('Content-Type','application/json; charset=utf-8');
@@ -185,16 +221,21 @@ function serveGateway(files){
       res.setHeader('X-UV-Reply',mac(key,token+data));res.writeHead(status);res.end(data);
     };
     const action=req.url.slice(4);
-    if(action==='capabilities')return reply(200,{actions:[...commands.keys(),'capabilities','stop'],machineControl:false});
+    if(action==='capabilities')return reply(200,{actions:[...commands.keys(),'capabilities','stop'],machineControl:false,prnPlan:planId});
     if(busy)return reply(409,{error:'BUSY'});
     if(action==='stop'){reply(200,{stopped:true});server.close();return;}
+    if(action==='print'){
+      if(!planId)return reply(409,{error:'NO_BOUND_CONFIRMED_PRN',executed:false});
+      if(spent)return reply(409,{error:'CHECK_RECEIPT',automaticRetry:false});
+      spent=true;
+    }
     if(!commands.has(action))return reply(501,{error:'NOT_EXPOSED',executed:false});
     busy=true;
     require('node:child_process').execFile(process.execPath,[__filename,...commands.get(action)],
       {windowsHide:true,timeout:135000,maxBuffer:65536,encoding:'utf8'},(err,stdout,stderr)=>{
         busy=false;
         try{reply(err?422:200,JSON.parse(err?stderr:stdout));}
-        catch{reply(500,{error:'COMMAND_FAILED'});}
+        catch{reply(500,action==='print'?{error:'CHECK_RECEIPT',automaticRetry:false}:{error:'COMMAND_FAILED'});}
       });
   });
   server.maxConnections=8;
@@ -209,7 +250,7 @@ function serveGateway(files){
         const cleanup=()=>{try{if(io.readFileSync(apiKeyFile).equals(key))io.unlinkSync(apiKeyFile);}catch{}};
         server.once('close',cleanup);process.once('exit',cleanup);
         const timer=setTimeout(()=>server.close(),3600000);timer.unref();
-        resolve({listening:apiHost+':'+apiPort,expiresInSeconds:3600,machineControl:false});
+        resolve({listening:apiHost+':'+apiPort,expiresInSeconds:3600,machineControl:false,prnPlan:planId});
       }catch{server.close();reject(Error('KEY_SETUP_FAILED'));}
     });
   });
@@ -273,6 +314,8 @@ async function runOperation(op,argv) {
       return {folder,dimensionsAndLayers:r.stdout.trim(),productionReady:false};
     }
 
+    case 'watch-locate': requireArgs(3);return watchLocate(argv);
+    case 'serve-plan': requireArgs(1);return serveGateway([],argv[0]);
     case 'serve': return serveGateway(argv);
     case 'call': requireArgs(1);return gatewayCall(argv[0]);
     case 'frame':

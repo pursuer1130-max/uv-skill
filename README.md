@@ -103,5 +103,10 @@ node scripts/uv_hybrid.cjs license
 
 ## 本机原生端口服务
 在 Skill 目录用 `node scripts/uv_port.cjs serve` 启动，仅监听 127.0.0.1:19100，一小时后关闭。启动时可追加整台扫描、参考扫描、对应彩稿三个绝对路径启用 locate。另一个进程用 `node scripts/uv_port.cjs call status` 调用，可替换为 capabilities、queue、apps、camera、locate 或 stop。camera 只枚举。locate 只读启动时指定的图，输出离线校样。每次业务请求启动独立进程重新验签验许可。
-仅空体 POST /v1/动作。会话随机密钥保存在本机用户目录 AppData/Local/UVSkill/studio/gateway.key，退出后清理，勿分享。X-UV-Nonce 为毫秒时间戳、点、16 字节随机数的小写十六进制。X-UV-MAC 为 HMAC-SHA256(key, nonce + 请求路径) 小写十六进制。30 秒窗口内单次有效。X-UV-Reply 对 nonce + UTF-8 响应正文签名。拒绝浏览器跨域及任意命令。19100 不向 9100 转发，不开放机头、导入、喷墨或投递操作。
+仅空体 POST /v1/动作。会话随机密钥保存在本机用户目录 AppData/Local/UVSkill/studio/gateway.key，退出后清理，勿分享。X-UV-Nonce 为毫秒时间戳、点、16 字节随机数的小写十六进制。X-UV-MAC 为 HMAC-SHA256(key, nonce + 请求路径) 小写十六进制。30 秒窗口内单次有效。X-UV-Reply 对 nonce + UTF-8 响应正文签名。拒绝浏览器跨域及任意命令。普通 serve 模式不开放机头、导入或投递操作。
+
+
+## 19100 新扫描监听与已确认计划投递
+普通 serve 绑定三张图时，call watch-locate 等待启动请求之后的整台 PNG 更新 30 秒，检查写入稳定、PNG 结束标记后执行定位。不会触发机头。call scan 仍不支持。未签名及重放请求返回 403，使用 call 客户端自动签名。
+只有按 references/port-only.md 完成具体 PRN 现场验收、plan 和单次 confirm 后，才可停止普通服务，另用 `node scripts/uv_port.cjs serve-plan 计划ID` 绑定唯一已确认计划。此时签名客户端 `node scripts/uv_port.cjs call print` 可能立即触发生产，仅允许执行一次。通过既有 submit 复核许可、计划、时效和接收端，禁止重新投递。用 call receipt 查询，异常只核对回执。网络接口不能创建、确认、改选计划或传入路径。文件传输不能证明实物打印完成。
 
