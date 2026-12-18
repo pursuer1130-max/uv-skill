@@ -84,3 +84,8 @@ node scripts/uv_hybrid.cjs license
 作业副本在 `%USERPROFILE%\AppData\Local\UVSkill\studio\ID\ID.tif`。该目录须在所有监听目录之外。图稿预检不能代替印前验收。RIIN 需具备当前机型和曲线、启用的文件输出方案及独立 PRN 目录。未核实方案时不要写入热文件夹。仅接收已生成的同名 PRN，不自动向机器发送。在 rip_review 阶段核对通道、方向、尺寸、套位和对应关系。投递另按原生端口流程确认，禁止对已暂停或撤回的作业创建或执行投递计划。
 
 没有可用原生协议时不做窗口控制。扫描、建模、套图、画布打印和设备队列控制仍需适用的 PrintExp 软件接口。
+
+## 已有扫描图自动套图（离线预览）
+运行 `node scripts/uv_port.cjs vision line "底版绝对路径" "线稿绝对路径"` 对齐浅底深线稿。运行 `node scripts/uv_port.cjs vision multi "扫描图绝对路径" "透明图案绝对路径" 0.38 0.385` 分别按物件宽度比例及自上而下的中心高度比例贴图。multi 适用于近竖直、长边清晰且高度接近整幅的分离工件，可能漏检或把空隙误判成物件。需 Codex Python 3.11+、Pillow 和 NumPy。
+只汇报件数及返回目录。检查 preview.png、placement.json、透明 artwork.png 与 estimated-area.png。white-mask.png 仅为透明度，lightness-mask.png 为亮度乘透明度。没有毫米标定、专色映射或设备验证，禁止直接投产。不操作桌面，不触发扫描、RIP 或打印。
+

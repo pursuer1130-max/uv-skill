@@ -140,6 +140,17 @@ async function runOperation(op,argv) {
     if(argv.length<min || argv.length>max) throw Error('INVALID_ARGUMENTS');
   };
   switch(op) {
+    case 'vision': {
+      requireArgs(3,5);
+      const folder=path.join(studioRoot,'proofs',crypt.randomUUID());
+      const py=path.join(require('node:os').homedir(),'.cache','codex-runtimes','codex-primary-runtime','dependencies','python','python.exe');
+      const r=require('node:child_process').spawnSync(py,['-I','-B',path.join(__dirname,'uv_vision.py'),folder,...argv],
+        {encoding:'utf8',windowsHide:true,timeout:120000});
+      if(r.error)throw Error('VISION_'+r.error.code);
+      if(r.status!==0)throw Error(r.stderr.match(/(?:ValueError|RuntimeError): ([A-Z_]+)\s*$/)?.[1]||'VISION_FAILED');
+      return {...JSON.parse(r.stdout),folder};
+    }
+
     case 'studio': {
       requireArgs(0);
       const result={};
