@@ -1,5 +1,5 @@
 'use strict';
-// CLI only. Never exposes a listening control socket or starts any vendor application.
+// Local authenticated gateway and CLI; no device commands on HTTP.
 const path=require('node:path');
 // Windows PowerShell must resolve its built-in modules even when launched from PowerShell 7.
 if(process.platform==='win32') process.env.PSModulePath=path.join(process.env.SystemRoot,'System32/WindowsPowerShell/v1.0/Modules');
@@ -131,6 +131,91 @@ async function studio(op,args){
   }finally{io.unlinkSync(lock);}
 }
 
+const http=require('node:http');
+const apiHost='127.0.0.1',apiPort=19100;
+const apiKeyFile=path.join(studioRoot,'gateway.key');
+const mac=(key,body)=>crypt.createHmac('sha256',key).update(body).digest('hex');
+function gatewayCall(action){
+  check(/^[a-z-]{1,24}$/.test(action),'INVALID_ACTION');
+  const key=io.readFileSync(apiKeyFile);
+  check(key.length===32,'INVALID_KEY');
+  const token=Date.now()+'.'+crypt.randomBytes(16).toString('hex');
+  const url='/v1/'+action;
+  return new Promise((resolve,reject)=>{
+    const req=http.request({hostname:apiHost,port:apiPort,path:url,method:'POST',agent:false,
+      headers:{'X-UV-Nonce':token,'X-UV-MAC':mac(key,token+url),'Content-Length':0}},res=>{
+      let data='';
+      res.setEncoding('utf8');
+      res.on('data',s=>{data+=s;if(data.length>65536)res.destroy();});
+      res.on('error',()=>reject(Error('GATEWAY_RESPONSE_FAILED')));
+      res.on('end',()=>{
+        if(mac(key,token+data)!==res.headers['x-uv-reply'])return reject(Error('UNVERIFIED_GATEWAY'));
+        try{const result=JSON.parse(data);if(res.statusCode!==200)process.exitCode=1;resolve(result);}
+        catch{reject(Error('INVALID_REPLY'));}
+      });
+    });
+    req.setTimeout(150000,()=>req.destroy());
+    req.on('error',()=>reject(Error('GATEWAY_UNAVAILABLE')));
+    req.end();
+  });
+}
+function serveGateway(files){
+  check(files.length===0||files.length===3,'GATEWAY_INPUTS');
+  for(const p of files)check(/^[a-z]:[\\/]/i.test(p)&&io.lstatSync(p).isFile(),'LOCAL_INPUT_REQUIRED');
+  const key=crypt.randomBytes(32),used=new Map();
+  const commands=new Map(['status','queue','camera','apps'].map(k=>[k,[k]]));
+  if(files.length)commands.set('locate',['vision','locate',...files]);
+  let busy=false;
+  const server=http.createServer({requestTimeout:5000,headersTimeout:5000,maxHeaderSize:2048},(req,res)=>{
+    res.setHeader('Connection','close');res.setHeader('Cache-Control','no-store');
+    res.setHeader('Content-Type','application/json; charset=utf-8');
+    const token=req.headers['x-uv-nonce']||'',sig=req.headers['x-uv-mac']||'';
+    const now=Date.now();
+    for(const [n,t] of used)if(t<now)used.delete(n);
+    if(req.method!=='POST'||req.headers.host!==apiHost+':'+apiPort||req.headers.origin||
+       req.headers['transfer-encoding']||req.headers['content-length']!=='0'||
+       !/^\/v1\/[a-z-]{1,24}$/.test(req.url)||!/^\d{13}\.[a-f0-9]{32}$/.test(token)||
+       Math.abs(now-Number(token.slice(0,13)))>30000||used.has(token)||used.size>=1024||
+       !/^[a-f0-9]{64}$/.test(sig)||!crypt.timingSafeEqual(Buffer.from(sig),Buffer.from(mac(key,token+req.url)))){
+      res.writeHead(403);res.end('{"error":"DENIED"}');return;
+    }
+    used.set(token,now+61000);
+    const reply=(status,value)=>{
+      const data=JSON.stringify(value);
+      res.setHeader('X-UV-Reply',mac(key,token+data));res.writeHead(status);res.end(data);
+    };
+    const action=req.url.slice(4);
+    if(action==='capabilities')return reply(200,{actions:[...commands.keys(),'capabilities','stop'],machineControl:false});
+    if(busy)return reply(409,{error:'BUSY'});
+    if(action==='stop'){reply(200,{stopped:true});server.close();return;}
+    if(!commands.has(action))return reply(501,{error:'NOT_EXPOSED',executed:false});
+    busy=true;
+    require('node:child_process').execFile(process.execPath,[__filename,...commands.get(action)],
+      {windowsHide:true,timeout:135000,maxBuffer:65536,encoding:'utf8'},(err,stdout,stderr)=>{
+        busy=false;
+        try{reply(err?422:200,JSON.parse(err?stderr:stdout));}
+        catch{reply(500,{error:'COMMAND_FAILED'});}
+      });
+  });
+  server.maxConnections=8;
+  server.setTimeout(145000);
+  return new Promise((resolve,reject)=>{
+    server.once('error',()=>reject(Error('GATEWAY_BIND_FAILED')));
+    server.listen(apiPort,apiHost,()=>{
+      try{
+        io.mkdirSync(studioRoot,{recursive:true});
+        if(io.existsSync(apiKeyFile))io.unlinkSync(apiKeyFile);
+        io.writeFileSync(apiKeyFile,key,{flag:'wx',mode:0o600});
+        const cleanup=()=>{try{if(io.readFileSync(apiKeyFile).equals(key))io.unlinkSync(apiKeyFile);}catch{}};
+        server.once('close',cleanup);process.once('exit',cleanup);
+        const timer=setTimeout(()=>server.close(),3600000);timer.unref();
+        resolve({listening:apiHost+':'+apiPort,expiresInSeconds:3600,machineControl:false});
+      }catch{server.close();reject(Error('KEY_SETUP_FAILED'));}
+    });
+  });
+}
+
+
 async function command([op='status',...argv]) {
   startup();
   return runOperation(op,argv);
@@ -188,6 +273,8 @@ async function runOperation(op,argv) {
       return {folder,dimensionsAndLayers:r.stdout.trim(),productionReady:false};
     }
 
+    case 'serve': return serveGateway(argv);
+    case 'call': requireArgs(1);return gatewayCall(argv[0]);
     case 'frame':
     case 'vision': {
       if(op==='frame'){

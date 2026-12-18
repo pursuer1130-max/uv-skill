@@ -100,3 +100,8 @@ node scripts/uv_hybrid.cjs license
 运行 `node scripts/uv_port.cjs vision locate "整台灰度PNG" "同倍率工件扫描裁图" "对应完整画布彩稿"`。三项均为本机绝对路径。先从当前 PrintExp 配置核实图源和时间，参考图与彩稿须同款同构图，整台图和参考图必须具有相同像素密度和方向。仅查找平移，不校正旋转、透视或缩放。两件合为一张参考图时，相对位置也必须一致。输出 overview.png 与 placement.json；唯一高相关候选另有 alignment.png。空台、相似候选、细节不符或文件变化时不得推断坐标。仅人工复核用，不可把像素当作机台坐标。
 `node scripts/uv_port.cjs frame` 仅在明确要求单帧、相机独立且 PrintExp、接收器和 Viewer 已退出时使用。不要替用户停进程。IKapC 只采单帧，不改触发模式，不移动机头。实机采帧未验证。不能以采帧替代整台扫描。
 
+
+## 本机原生端口服务
+在 Skill 目录用 `node scripts/uv_port.cjs serve` 启动，仅监听 127.0.0.1:19100，一小时后关闭。启动时可追加整台扫描、参考扫描、对应彩稿三个绝对路径启用 locate。另一个进程用 `node scripts/uv_port.cjs call status` 调用，可替换为 capabilities、queue、apps、camera、locate 或 stop。camera 只枚举。locate 只读启动时指定的图，输出离线校样。每次业务请求启动独立进程重新验签验许可。
+仅空体 POST /v1/动作。会话随机密钥保存在本机用户目录 AppData/Local/UVSkill/studio/gateway.key，退出后清理，勿分享。X-UV-Nonce 为毫秒时间戳、点、16 字节随机数的小写十六进制。X-UV-MAC 为 HMAC-SHA256(key, nonce + 请求路径) 小写十六进制。30 秒窗口内单次有效。X-UV-Reply 对 nonce + UTF-8 响应正文签名。拒绝浏览器跨域及任意命令。19100 不向 9100 转发，不开放机头、导入、喷墨或投递操作。
+
