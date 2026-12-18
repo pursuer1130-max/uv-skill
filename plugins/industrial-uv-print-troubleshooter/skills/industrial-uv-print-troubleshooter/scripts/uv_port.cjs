@@ -10,11 +10,17 @@ const artwork=require('./uv_fast_preflight.cjs');
 const unsupported=['scan','fit','model','verify','print','pause','resume','cancel','clean','z','launch'];
 function startup() {
   const skill=path.resolve(__dirname,'..');
-  const ps=path.join(process.env.SystemRoot,'System32/WindowsPowerShell/v1.0/powershell.exe');
-  const gate=require('node:child_process').spawnSync(ps,['-NoProfile','-NonInteractive','-ExecutionPolicy','Bypass',
-    '-File',path.join(__dirname,'uv_site_readonly.ps1'),'-Action','LoadCheck'],
-    {windowsHide:true,encoding:'utf8',timeout:60000});
-  if(gate.status!==0 || JSON.parse(gate.stdout.replace(/^\uFEFF/,'')).status!=='passed') throw Error('LOAD_CHECK_FAILED');
+  // Windows PowerShell 5.1 rejects some installed paths longer than MAX_PATH.
+  const fs=require('node:fs'), crypto=require('node:crypto'), root=path.resolve(skill,'../..');
+  const index=JSON.parse(fs.readFileSync(path.join(root,'maintenance/site-20260916/integrity.json'),'utf8'));
+  if(!index.files?.length || index.version!==JSON.parse(fs.readFileSync(path.join(root,'.codex-plugin/plugin.json'),'utf8')).version ||
+     !/^---\s*\r?\nname: industrial-uv-print-troubleshooter\s*\r?\n/.test(fs.readFileSync(path.join(skill,'SKILL.md'),'utf8')))
+    throw Error('LOAD_CHECK_FAILED');
+  for(const e of index.files){
+    const f=path.resolve(root,e.path);
+    if(!f.startsWith(root+path.sep)||!fs.realpathSync(f).toLowerCase().startsWith(root.toLowerCase()+path.sep)||
+      crypto.createHash('sha256').update(fs.readFileSync(f)).digest('hex')!==e.sha256.toLowerCase())throw Error('LOAD_CHECK_FAILED');
+  }
   if(require('./uv_hybrid.cjs').license(skill).code!=='LICENSE_OK') throw Error('LICENSE_REQUIRED');
 }
 function brief(snapshot) {

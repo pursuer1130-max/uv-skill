@@ -478,7 +478,7 @@
     },
     {
       "path": "skills/industrial-uv-print-troubleshooter/scripts/uv_port.cjs",
-      "sha256": "0ad966b183531b4e099d2774a30f1689f89077e3a82755a61299802625cae4dd"
+      "sha256": "4ecd626988d0e01479af685041fd3fa0bd4e89df30be8c174a394e76a68423c7"
     },
     {
       "path": "skills/industrial-uv-print-troubleshooter/scripts/uv_port_events.cjs",
