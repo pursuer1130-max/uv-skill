@@ -1,12 +1,12 @@
 {
   "schemaVersion": 1,
-  "generatedAt": "2026-10-18T05:55:00.684Z",
-  "version": "0.1.3",
+  "generatedAt": "2026-12-18T15:28:27.254Z",
+  "version": "0.1.4",
   "distribution": "github-public",
   "files": [
     {
       "path": ".codex-plugin/plugin.json",
-      "sha256": "48f5f3ab0be21cbd767ee8c5a8c768015565ca0e7c2cb619106d77044c0b68de"
+      "sha256": "a8fcd15edce22db7062b12945c231d952d3ce419f05bd009d69675d687ba865b"
     },
     {
       "path": "DEPENDENCIES.json",
@@ -58,7 +58,7 @@
     },
     {
       "path": "skills/industrial-uv-print-troubleshooter/adapters/printexp/index.cjs",
-      "sha256": "6ed6872ce63f8c5697c3fd53b8a2386a74e8b4a68f27be428e46f8a0cee63a05"
+      "sha256": "37dd4984188e2f84b1719ad0f7a17331ac19f78417c228f6e69c8c4e5092d81c"
     },
     {
       "path": "skills/industrial-uv-print-troubleshooter/adapters/printexp/sky.cjs",
@@ -290,7 +290,7 @@
     },
     {
       "path": "skills/industrial-uv-print-troubleshooter/scripts/uv_core.cjs",
-      "sha256": "75fd6a0616e4a790c55fa9e2601d02285f43d12de12d1274b95140edd98838fd"
+      "sha256": "121bd3129e6e4f76425f99feda7f535a5a46088d8ab7073a598790e0dafd4710"
     },
     {
       "path": "skills/industrial-uv-print-troubleshooter/scripts/uv_desktop_attach.cjs",
@@ -386,7 +386,7 @@
     },
     {
       "path": "skills/industrial-uv-print-troubleshooter/SKILL.md",
-      "sha256": "72c2c66c1223edfa5c0726b08eb03d2ee9032a0fe31da0711a2dc0216815bfe8"
+      "sha256": "cd0f985fbda09aa5ca91a5f4d3380cc6dc5d25b26365b75876941d45e46caf1e"
     },
     {
       "path": "skills/industrial-uv-print-troubleshooter/tests/desktop_command_lifecycle.test.cjs",
@@ -475,6 +475,30 @@
     {
       "path": "Start-UV-ReadOnly.cmd",
       "sha256": "990b108a303c6f4a55e8f9f6c6e0d3ffb0786aa18cc4dec3ed3ff5075875de62"
+    },
+    {
+      "path": "skills/industrial-uv-print-troubleshooter/scripts/uv_port.cjs",
+      "sha256": "0ad966b183531b4e099d2774a30f1689f89077e3a82755a61299802625cae4dd"
+    },
+    {
+      "path": "skills/industrial-uv-print-troubleshooter/scripts/uv_port_events.cjs",
+      "sha256": "feefe5f5127865bfe3450fd91e22c8870b1da25654ef819dd0025c29ad32fe46"
+    },
+    {
+      "path": "skills/industrial-uv-print-troubleshooter/scripts/uv_port_target.cjs",
+      "sha256": "f25d090852de62180dcf8c2d3a21e825891aa917949731878994503fb53cfd7f"
+    },
+    {
+      "path": "skills/industrial-uv-print-troubleshooter/scripts/uv_port_job.cjs",
+      "sha256": "6ba1a4628df25ec5f2e90f2bd437a19f92179b7d1c10449e7ac31438c92036f0"
+    },
+    {
+      "path": "skills/industrial-uv-print-troubleshooter/scripts/uv_port_stream.cjs",
+      "sha256": "ad500cef020c52d4560dd47142d12901b3fb559fdaef77efd5e4d0a3cd5a727a"
+    },
+    {
+      "path": "skills/industrial-uv-print-troubleshooter/references/port-only.md",
+      "sha256": "f8506e7fad8218c20bbfd823e0a908ef8891283d829140abe9373a8cf3bb8ed2"
     }
   ]
 }

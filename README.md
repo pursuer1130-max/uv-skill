@@ -1,8 +1,8 @@
 # UV 视觉打印助手（U盘版）
 
-面向 Windows 上 UV 平板打印作业的 Codex Skill 与插件，支持图稿预检、Photoshop 制版、Hoson PrintExp 视觉扫描、建模贴图、产品验证及当前明确授权的单次打印。
+适用于 Windows 的 UV 制版和 PrintExp 原生接口助手。支持本机进度摘要、Photoshop COM 只读查询、文件预检和经授权的单次 PRN 投递。仅限匹配的程序构建。扫描、套图、验证及队列控制缺少原生协议，不回退到桌面操作。见[原生端口流程](plugins/industrial-uv-print-troubleshooter/skills/industrial-uv-print-troubleshooter/references/port-only.md)。
 
-版本：0.1.3。本仓库是从 U 盘维护源整理出的公开发布副本；原 U 盘源和设备配置保持原状。
+版本：0.1.4。本仓库是从 U 盘维护源整理出的公开发布副本；原 U 盘源和设备配置保持原状。
 
 ## 收费与设备授权
 

@@ -74,7 +74,7 @@ function authorize(request,ctx={}) {
   if(!MODES.includes(mode)||!CLASSES.includes(level)) throw Error('GATE_INVALID_MODE_OR_ACTION');
   if(['FIRMWARE','BOARD_WRITE'].includes(level)) throw Error('GATE_DEFAULT_DENY');
   if(level==='READ_ONLY') return {allowed:true,simulated:false};
-  // Site policy: physical actions are performed only by a qualified operator in vendor software.
+  if(request.adapter==='PrintExp' && request.action==='submit_rip_local')return require('./uv_port_job.cjs').authorize(request,ctx);
   if(mode!=='SIMULATION_MODE' && (['PRINT_JOB','MACHINE_PARAMETER'].includes(level) || request.adapter==='PrintExp')) throw Error('SITE_OPERATOR_NATIVE_SOFTWARE_ONLY');
   if(mode==='OBSERVE_MODE') throw Error('GATE_OBSERVE_READ_ONLY');
   if(ctx.customerProducing && level!=='FILE_CHANGE') throw Error('GATE_PRODUCTION_OBSERVATION_ONLY');
@@ -90,7 +90,27 @@ function authorize(request,ctx={}) {
 }
 // In-process, scope-bound permits keep legacy transports inside the same gateway.
 const permits=new WeakMap();
+// Only this narrow, separately reviewed PrintExp path may issue a native RIP permit.
+// Neither the previous generic send action nor simulation permits can authorize this path.
+async function dispatchNative(request,ctx) {
+  authorize(request,ctx);
+  const {id,reportFile,scope}=require('./uv_port_job.cjs').claim(request,ctx);
+  const permit={};
+  permits.set(permit,{...scope,expires:Math.min(Date.now()+60000,scope.expiresAt)});
+  let result;
+  try {
+    result=await require('./uv_port_stream.cjs').transmit({...scope,permit});
+  } catch(error) {
+    const transport=error.outcome==='not_sent'?'not_sent':'unknown_no_auto_retry';
+    writeJSON(reportFile,{id,at:now(),transport,bytes:error.bytesWritten||0,automaticRetry:false});
+    throw error;
+  } finally { permits.delete(permit); }
+  writeJSON(reportFile,{id,at:now(),...result});
+  return {id,status:'command_sent_result_requires_verification',...result};
+}
+
 function issuePermit(request,ctx,scope) {
+  if(!['send','ini'].includes(scope.action))throw Error('GATE_SCOPE_CLASS_MISMATCH');
   if((scope.action==='send'&&request.level!=='PRINT_JOB')||(scope.action==='ini'&&request.level!=='SOFTWARE_CONTROL'))throw Error('GATE_SCOPE_CLASS_MISMATCH');
   if(ctx.mode!=='SIMULATION_MODE')throw Error('SITE_OPERATOR_NATIVE_SOFTWARE_ONLY');
   const decision=authorize(request,ctx);
@@ -123,4 +143,4 @@ function promote(root,id,review) {
   const result={...data,validation:'validated',review:redact({...review,timestamp:now()})};
   writeJSON(confined(root,'validated/'+id+'.json'),result); return result;
 }
-module.exports={now,hash,fileHash,readJSON,writeJSON,confined,redact,validateJob,createJob,updateJob,log,discover,assertAppStopped,authorize,issuePermit,checkPermit,diagnose,learn,promote,runFile,MODES};
+module.exports={now,hash,fileHash,readJSON,writeJSON,confined,redact,validateJob,createJob,updateJob,log,discover,assertAppStopped,authorize,dispatchNative,issuePermit,checkPermit,diagnose,learn,promote,runFile,MODES};

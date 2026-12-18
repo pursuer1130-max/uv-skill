@@ -21,6 +21,10 @@ async function state(registry) {
 }
 const guiActions=['pause','resume','cancel','clean'];
 const actions={
+  submit_rip_local:{level:'PRINT_JOB',
+    validate(args){require('../../scripts/uv_port_job.cjs').validate(args);},
+    execute(args,ctx){return c.dispatchNative(ctx.request,ctx);}
+  },
   launch:{level:'PRINT_JOB',validate(args){if(!args.exe||!fs.existsSync(args.exe)||!args.evidence?.preparedMachine||args.evidence.queueReviewed!==true)throw Error('LAUNCH_QUEUE_CONTEXT_REQUIRED');},execute:async(args,ctx)=>{
     if(!ctx.gui?.launch)throw Error('GUI_PROVIDER_UNAVAILABLE');
     const selected=ctx.registry.registry.PrintExp?.selected;
