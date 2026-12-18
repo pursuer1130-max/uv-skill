@@ -40,3 +40,8 @@ description: Native-only PrintExp RIP handoff, passive progress, prepress and of
 运行 `node scripts/uv_port.cjs vision line "底版绝对路径" "线稿绝对路径"` 对齐浅底深线稿。运行 `node scripts/uv_port.cjs vision multi "扫描图绝对路径" "透明图案绝对路径" 0.38 0.385` 分别按物件宽度比例及自上而下的中心高度比例贴图。multi 适用于近竖直、长边清晰且高度接近整幅的分离工件，可能漏检或把空隙误判成物件。需 Codex Python 3.11+、Pillow 和 NumPy。
 只汇报件数及返回目录。检查 preview.png、placement.json、透明 artwork.png 与 estimated-area.png。white-mask.png 仅为透明度，lightness-mask.png 为亮度乘透明度。没有毫米标定、专色映射或设备验证，禁止直接投产。不操作桌面，不触发扫描、RIP 或打印。
 
+## 原尺寸核对与 Photoshop 分层校样
+一比一任务先找同款原图，核对方向、细节和左右件。禁止随意替换图案。不要使用 line 或 multi 做精确套位，它们仅作示意。
+同画布深色线稿可用 `node scripts/uv_port.cjs vision rigid "底版PNG" "线稿PNG"`，只平移，不缩放，输出蓝色 registration.png 和分区位移、越界统计。局部不一致或越界必须报告。
+用 `node scripts/uv_port.cjs ps-proof "基准稿" "核对图"` 从运行中且没有打开文档的 Photoshop 通过 COM 创建分层校样。输入本机绝对路径 PNG/TIFF。基准稿画布不缩放，核对图须单层，等比例画布按基准像素重采样并以 50% 透明度叠加。仅用同一取景范围的图。保存新 PSD 和预览，关闭临时文档。失败先检查文档与输出。校样不是 RIP 作业，图层重叠不能证明实物精度。
+

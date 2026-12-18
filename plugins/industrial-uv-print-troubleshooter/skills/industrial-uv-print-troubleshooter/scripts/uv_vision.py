@@ -166,10 +166,46 @@ def multi_fit(src,art,fraction,level):
     require(not np.any((np.asarray(layer.getchannel('A'))>0)&(np.asarray(mask)==0)),'ART_OUTSIDE_ESTIMATE')
     return layer,mask,rows
 
+def rigid(src,art,folder):
+    require(src.size==art.size,'CANVAS_MISMATCH')
+    w,h=src.size
+    mask=target_mask(src)
+    strength=np.clip((240-np.float32(art.convert('L')))/225,0,1)*np.float32(art.getchannel('A'))
+    ink=np.uint8(strength)
+    require(np.any(ink>128),'EMPTY_INK')
+    gray=src.convert('L')
+    field=np.clip(np.float32(gray.filter(ImageFilter.GaussianBlur(12)))-np.float32(gray),-20,20)
+    field[np.asarray(mask)==0]=0
+    def match(a,b):
+        c=np.fft.irfft2(np.fft.rfft2(a)*np.conj(np.fft.rfft2(b)),s=a.shape)
+        n=min(48,min(a.shape)//4)
+        window=np.roll(c,(n,n),(0,1))[:2*n+1,:2*n+1]
+        y,x=np.unravel_index(window.argmax(),window.shape)
+        return int(x-n),int(y-n)
+    dx,dy=match(field,ink)
+    samples=[]
+    for a,b in zip(np.array_split(field,5),np.array_split(ink,5)):
+        for u,v in zip(np.array_split(a,4,1),np.array_split(b,4,1)):
+            if (v>128).sum()>800:samples.append(match(u,v))
+    require(len(samples)>=4 and max(abs(dx),abs(dy))<48,'INSUFFICIENT_FEATURES')
+    layer=Image.new('L',src.size)
+    layer.paste(Image.fromarray(ink),(dx,dy))
+    require(np.count_nonzero(layer)==np.count_nonzero(ink),'CANVAS_CLIP')
+    outside=int(((np.asarray(layer)>32)&(np.asarray(mask)==0)).sum())
+    result=dict(status='review_required',productionReady=False,translation=[dx,dy],scale=1,
+                localOffsets=samples,outsidePixels=outside,units='pixels',physicalCalibration=False)
+    (folder/'placement.json').write_text(json.dumps(result,indent=2),encoding='utf8')
+    color=Image.new('RGBA',src.size,(0,98,220,0))
+    color.putalpha(layer)
+    color.save(folder/'registration.png')
+    return result
+
+
 def vision(args,folder):
-    require(len(args) in (3,5) and args[0] in ('line','multi'),'VISION_ARGS')
+    require(len(args) in (3,5) and args[0] in ('line','multi','rigid'),'VISION_ARGS')
     mode,scan,artfile=args[:3]
     src=load_image(scan)
+    if mode=='rigid':return rigid(src,load_image(artfile),folder)
     art=read_art(load_image(artfile),mode=='line')
     if mode=='line':
         require(len(args)==3,'LINE_ARGS')

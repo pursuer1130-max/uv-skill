@@ -140,6 +140,54 @@ async function runOperation(op,argv) {
     if(argv.length<min || argv.length>max) throw Error('INVALID_ARGUMENTS');
   };
   switch(op) {
+    case 'ps-proof': {
+      requireArgs(2);
+      const files=argv.map(f=>{
+        check(/^[a-z]:[\\/]/i.test(f)&&/\.(png|tiff?)$/i.test(f)&&io.statSync(f).isFile(),'LOCAL_PROOF_REQUIRED');
+        return path.resolve(f).replaceAll('\\','/');
+      });
+      const folder=path.join(studioRoot,'proofs',crypt.randomUUID());
+      io.mkdirSync(folder,{recursive:true});
+      const script=`
+        $ErrorActionPreference='Stop'
+        $p=[Runtime.InteropServices.Marshal]::GetActiveObject('Photoshop.Application')
+        $js='(function(paths){var a,b,prev=app.displayDialogs;
+        if(app.documents.length)throw Error("DOCS_OPEN");
+        try{
+          app.displayDialogs=DialogModes.NO;
+          a=app.open(new File(paths[0]));
+          b=app.open(new File(paths[1]));
+          var w=a.width.as("px"),h=a.height.as("px"),bw=b.width.as("px"),bh=b.height.as("px");
+          if(Math.abs(w*bh/h/bw-1)>0.0005||b.layers.length!==1)throw Error("CANVAS");
+          if(w!==bw||h!==bh)b.resizeImage(UnitValue(w,"px"),UnitValue(h,"px"),a.resolution,ResampleMethod.BICUBIC);
+          else b.resizeImage(undefined,undefined,a.resolution,ResampleMethod.NONE);
+          if(a.mode===DocumentMode.CMYK)b.changeMode(ChangeMode.CMYK);
+          else if(a.mode===DocumentMode.RGB)b.changeMode(ChangeMode.RGB);
+          else throw Error("MODE");
+          var layer=b.activeLayer.duplicate(a,ElementPlacement.PLACEATBEGINNING);
+          b.close(SaveOptions.DONOTSAVECHANGES);b=null;
+          app.activeDocument=a;
+          a.layers[0].name="Registration check - review only";
+          a.layers[0].opacity=50;
+          var file=new File(paths[2]+"/proof.psd"),opt=new PhotoshopSaveOptions();
+          opt.layers=true;opt.alphaChannels=true;opt.spotColors=true;
+          if(file.exists)throw Error("EXISTS");
+          a.saveAs(file,opt,true,Extension.LOWERCASE);
+          var count=a.layers.length;
+          a.flatten();a.changeMode(ChangeMode.RGB);
+          a.resizeImage(UnitValue(1100,"px"),undefined,undefined,ResampleMethod.BICUBIC);
+          a.saveAs(new File(paths[2]+"/preview.png"),new PNGSaveOptions(),true,Extension.LOWERCASE);
+          return "OK "+w+" "+h+" "+count+" "+bw+" "+bh;
+        }finally{try{if(b)b.close(SaveOptions.DONOTSAVECHANGES);}finally{try{if(a)a.close(SaveOptions.DONOTSAVECHANGES);}finally{app.displayDialogs=prev;}}}
+        })('+ $env:UV_PROOF +')'
+        $p.DoJavaScript($js)
+      `;
+      const r=require('node:child_process').spawnSync(path.join(process.env.SystemRoot,'System32/WindowsPowerShell/v1.0/powershell.exe'),['-NoProfile','-NonInteractive','-Command',script],
+        {env:{...process.env,UV_PROOF:JSON.stringify([...files,folder.replaceAll('\\','/')])},encoding:'utf8',windowsHide:true,timeout:180000});
+      check(r.status===0&&/^OK /.test(r.stdout)&&['proof.psd','preview.png'].every(f=>io.statSync(path.join(folder,f)).size>0),'PS_PROOF_UNCONFIRMED');
+      return {folder,dimensionsAndLayers:r.stdout.trim(),productionReady:false};
+    }
+
     case 'vision': {
       requireArgs(3,5);
       const folder=path.join(studioRoot,'proofs',crypt.randomUUID());
