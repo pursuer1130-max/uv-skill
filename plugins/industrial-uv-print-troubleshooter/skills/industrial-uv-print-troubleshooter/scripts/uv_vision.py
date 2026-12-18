@@ -201,7 +201,136 @@ def rigid(src,art,folder):
     return result
 
 
+def frame(folder):
+    import ctypes as c
+    from contextlib import ExitStack
+    import subprocess
+    running=subprocess.run([str(Path(os.environ['SystemRoot'])/'System32'/'tasklist.exe'),'/FO','CSV','/NH'],
+                           capture_output=True,check=True,timeout=10).stdout.lower()
+    require(b'.exe' in running and all(p not in running for p in (b'printexp_x64.exe',b'ikapcviewer.exe',b'nwreceive.exe')),'CAMERA_OWNER_ACTIVE')
+    dll=Path(r'C:\Program Files\I-TEK OptoElectronics\IKapLibrary\Dll\C\x64\IKapC.dll')
+    with os.add_dll_directory(str(dll.parent)),ExitStack() as stack:
+        api=c.WinDLL(str(dll))
+        def call(name,*args):
+            fn=getattr(api,'Itk'+name)
+            fn.restype=c.c_uint32
+            require(fn(*args)==0,'IKAP_'+name.upper()+'_FAILED')
+        n=c.c_uint32()
+        device,stream,buffer=c.c_void_p(),c.c_void_p(),c.c_void_p()
+        call('ManInitialize')
+        stack.callback(call,'ManTerminate')
+        call('ManGetDeviceCount',c.byref(n))
+        require(n.value==1,'SINGLE_CAMERA_REQUIRED')
+        call('DevOpen',0,4,c.byref(device))
+        stack.callback(call,'DevClose',device)
+        call('DevGetStreamCount',device,c.byref(n))
+        require(n.value==1,'SINGLE_STREAM_REQUIRED')
+        text=c.create_string_buffer(256)
+        n.value=256
+        call('DevToString',device,b'TriggerMode',text,c.byref(n))
+        require(text.value==b'Off','EXTERNAL_TRIGGER_ACTIVE')
+        call('DevAllocStreamEx',device,0,1,c.byref(stream))
+        stack.callback(call,'DevFreeStream',stream)
+        for key,val in [(2,0),(4,0),(5,5000)]:
+            call('StreamSetPrm',stream,(key<<16)|4,c.byref(c.c_uint32(val)))
+        call('StreamStart',stream,1)
+        stack.callback(call,'StreamStop',stream)
+        call('StreamWaitOneFrameReady',stream,c.byref(buffer),c.c_longlong(5000))
+        stack.callback(call,'StreamClearBuffer',stream,buffer)
+        os.chdir(folder)
+        call('BufferSave',buffer,b'frame.tif',1)
+    with Image.open('frame.tif') as saved:
+        saved.load()
+        return dict(status='single_frame',pixels=list(saved.size),platformScan=False,productionReady=False)
+
+
+def locate(args,folder):
+    require(len(args)==4,'LOCATE_ARGS')
+    _,bed,reference,art=args
+    def fingerprint(f):
+        p=Path(f)
+        require(p.is_absolute() and p.is_file() and not p.is_symlink(),'LOCAL_FILE_REQUIRED')
+        with p.open('rb') as stream:return hashlib.file_digest(stream,'sha256').hexdigest()
+    hashes=[fingerprint(f) for f in args[1:]]
+    ref=load_image(reference).convert('L')
+    w,h=ref.size
+    require(min(w,h)>=128 and max(w,h)<=12000,'REFERENCE_SIZE')
+    with Image.open(art) as a:
+        require(a.width*a.height<=40000000 and abs(a.width*h/(a.height*w)-1)<.001,'ART_CANVAS_MISMATCH')
+        require(a.mode in ('CMYK','RGB','RGBA'),'ART_MODE')
+        proof=a.convert('RGB')
+    old=Image.MAX_IMAGE_PIXELS
+    try:
+        Image.MAX_IMAGE_PIXELS=900000000
+        src=Image.open(bed)
+        require(src.format=='PNG' and src.mode=='L' and src.width*src.height<=900000000,'BED_FORMAT')
+        require(src.width>=w and src.height>=h and src.size!=ref.size,'BED_SIZE')
+        step=max(2,math.ceil(max(src.size)/5200),round(min(w,h)/110))
+        require(min(w,h)/step>=24,'REFERENCE_TOO_SMALL')
+        small=src.reduce(step)
+    finally:Image.MAX_IMAGE_PIXELS=old
+    a=np.float32(small)
+    b=np.float32(ref.reduce(step))
+    def correlate(A,B):
+        H,W=A.shape
+        y,x=B.shape
+        B=B-B.mean()
+        energy=float(np.sum(B*B))
+        require(energy>4*B.size,'LOW_REFERENCE_CONTRAST')
+        def sums(T):
+            c=np.pad(T.astype(float).cumsum(0).cumsum(1),((1,0),(1,0)))
+            return c[y:,x:]-c[:-y,x:]-c[y:,:-x]+c[:-y,:-x]
+        var=np.maximum(sums(A*A)-sums(A)**2/B.size,1.)
+        dots=np.fft.irfft2(np.fft.rfft2(A)*np.conj(np.fft.rfft2(B,s=A.shape)),s=A.shape)[:H-y+1,:W-x+1]
+        return dots/np.sqrt(energy*var)
+    scores=correlate(a,b)
+    y,x=map(int,np.unravel_index(scores.argmax(),scores.shape))
+    best=float(scores[y,x])
+    hh,ww=b.shape
+    scores[max(0,y-hh//2):y+hh//2+1,max(0,x-ww//2):x+ww//2+1]=-1
+    runner=float(scores.max())
+    result=dict(status='no_match' if best<.82 else 'ambiguous' if runner>best-.1 else 'review_required',
+                peak=round(best,4),second=round(runner,4),sourceHashes=hashes,productionReady=False,
+                physicalCalibration=False,units='scan_pixels',scanSize=list(src.size))
+    overview=small.convert('RGB')
+    if result['status']=='review_required':
+        x,y=x*step,y*step
+        # Refine translation on a bounded set of high-detail pixels at native resolution.
+        left,top=max(0,x-step),max(0,y-step)
+        region=src.crop((left,top,min(src.width,x+w+step),min(src.height,y+h+step)))
+        r=np.float32(region)
+        t=np.asarray(ref)
+        rng=np.random.default_rng(0)
+        yy=rng.integers(0,h,4096)
+        xx=rng.integers(0,w,4096)
+        sample=np.float32(t[yy,xx])
+        sample-=sample.mean()
+        sample/=max(np.linalg.norm(sample),1e-6)
+        def score(i,j):
+            v=r[yy+j,xx+i]
+            v-=v.mean()
+            return float(v@sample/max(np.linalg.norm(v),1e-6))
+        value,i,j=max((score(i,j),i,j) for i in range(region.width-w+1) for j in range(region.height-h+1))
+        x,y=left+i,top+j
+        result['refined']=round(value,4)
+        if value<.80:result['status']='detail_mismatch'
+        else:
+            result['box']=[x,y,x+w,y+h]
+            ImageDraw.Draw(overview).rectangle((x//step,y//step,(x+w)//step,(y+h)//step),outline='red',width=2)
+            crop=src.crop((x,y,x+w,y+h)).convert('RGB')
+            crop.thumbnail((1300,1300))
+            Image.blend(crop,proof.resize(crop.size,Image.Resampling.LANCZOS),.45).save(folder/'alignment.png')
+    src.close()
+    require(hashes==[fingerprint(f) for f in args[1:]],'INPUT_CHANGED')
+    overview.thumbnail((2400,900))
+    overview.save(folder/'overview.png')
+    (folder/'placement.json').write_text(json.dumps(result,indent=2),encoding='utf8')
+    return {k:v for k,v in result.items() if k!='sourceHashes'}
+
+
 def vision(args,folder):
+    if args==['single-frame']:return frame(folder)
+    if args[:1]==['locate']:return locate(args,folder)
     require(len(args) in (3,5) and args[0] in ('line','multi','rigid'),'VISION_ARGS')
     mode,scan,artfile=args[:3]
     src=load_image(scan)

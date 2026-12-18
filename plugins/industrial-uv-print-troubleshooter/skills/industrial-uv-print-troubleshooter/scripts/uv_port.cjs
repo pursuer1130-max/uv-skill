@@ -188,8 +188,14 @@ async function runOperation(op,argv) {
       return {folder,dimensionsAndLayers:r.stdout.trim(),productionReady:false};
     }
 
+    case 'frame':
     case 'vision': {
-      requireArgs(3,5);
+      if(op==='frame'){
+        requireArgs(0);
+        const apps=await runOperation('apps',[]);
+        check(apps.PrintExp_X64===0 && apps.IKapCViewer===0 && apps.NWReceive===0,'CAMERA_OWNER_ACTIVE');
+        argv=['single-frame'];
+      }else requireArgs(3,5);
       const folder=path.join(studioRoot,'proofs',crypt.randomUUID());
       const py=path.join(require('node:os').homedir(),'.cache','codex-runtimes','codex-primary-runtime','dependencies','python','python.exe');
       const r=require('node:child_process').spawnSync(py,['-I','-B',path.join(__dirname,'uv_vision.py'),folder,...argv],
@@ -279,7 +285,7 @@ public static class UVIKap {
     }
     case 'capabilities':
       requireArgs(0);
-      return {desktop:false,passive:['studio','apps','status','wait','receipt','queue','job'],sdk:['camera'],offline:['artwork','templates','digest','prepare','ps-copy','hold','release','withdraw','collect-prn'],
+      return {desktop:false,passive:['studio','apps','status','wait','receipt','queue','job'],sdk:['camera','frame'],offline:['vision','ps-proof','artwork','templates','digest','prepare','ps-copy','hold','release','withdraw','collect-prn'],
         localRIP:['plan','confirm','submit','settle'],destination:'127.0.0.1:9100',nativeUnavailable:unsupported};
     case 'artwork': {
       requireArgs(1);

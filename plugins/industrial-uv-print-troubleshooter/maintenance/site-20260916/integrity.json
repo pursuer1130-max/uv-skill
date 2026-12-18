@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "generatedAt": "2026-12-18T16:30:35.146Z",
+  "generatedAt": "2026-12-18T16:52:43.726Z",
   "version": "0.1.4",
   "distribution": "github-public",
   "files": [
@@ -386,7 +386,7 @@
     },
     {
       "path": "skills/industrial-uv-print-troubleshooter/SKILL.md",
-      "sha256": "5d3ad4d02a5e353d48533cf6ab527c360ba9d94f1540bb984285c7f8a490bc10"
+      "sha256": "95184bad363b17719e7de3b75dff749a79611b70ea593193e743ee6ce9beeed5"
     },
     {
       "path": "skills/industrial-uv-print-troubleshooter/tests/desktop_command_lifecycle.test.cjs",
@@ -478,7 +478,7 @@
     },
     {
       "path": "skills/industrial-uv-print-troubleshooter/scripts/uv_port.cjs",
-      "sha256": "cd5e81a2204d145013d352824cefc5204653fc670d7bd59f9e0223e1108f0862"
+      "sha256": "733dcb5f77df2b289c552a140e05b1bde4052df428c547ff5f80374897c8e450"
     },
     {
       "path": "skills/industrial-uv-print-troubleshooter/scripts/uv_port_events.cjs",
@@ -502,7 +502,7 @@
     },
     {
       "path": "skills/industrial-uv-print-troubleshooter/scripts/uv_vision.py",
-      "sha256": "384039643576e039df44e9dd6395a44e3c42ead1510cc4050fb802b6fad14feb"
+      "sha256": "ecd1dfd257a61e5c04be0b755a8b383cbdc66c7873a8b85dd64c2b534bbfac91"
     }
   ]
 }

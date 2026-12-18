@@ -45,3 +45,7 @@ description: Native-only PrintExp RIP handoff, passive progress, prepress and of
 同画布深色线稿可用 `node scripts/uv_port.cjs vision rigid "底版PNG" "线稿PNG"`，只平移，不缩放，输出蓝色 registration.png 和分区位移、越界统计。局部不一致或越界必须报告。
 用 `node scripts/uv_port.cjs ps-proof "基准稿" "核对图"` 从运行中且没有打开文档的 Photoshop 通过 COM 创建分层校样。输入本机绝对路径 PNG/TIFF。基准稿画布不缩放，核对图须单层，等比例画布按基准像素重采样并以 50% 透明度叠加。仅用同一取景范围的图。保存新 PSD 和预览，关闭临时文档。失败先检查文档与输出。校样不是 RIP 作业，图层重叠不能证明实物精度。
 
+## 整台图定位与独立相机采集
+运行 `node scripts/uv_port.cjs vision locate "整台灰度PNG" "同倍率工件扫描裁图" "对应完整画布彩稿"`。三项均为本机绝对路径。先从当前 PrintExp 配置核实图源和时间，参考图与彩稿须同款同构图，整台图和参考图必须具有相同像素密度和方向。仅查找平移，不校正旋转、透视或缩放。两件合为一张参考图时，相对位置也必须一致。输出 overview.png 与 placement.json；唯一高相关候选另有 alignment.png。空台、相似候选、细节不符或文件变化时不得推断坐标。仅人工复核用，不可把像素当作机台坐标。
+`node scripts/uv_port.cjs frame` 仅在明确要求单帧、相机独立且 PrintExp、接收器和 Viewer 已退出时使用。不要替用户停进程。IKapC 只采单帧，不改触发模式，不移动机头。实机采帧未验证。不能以采帧替代整台扫描。
+
