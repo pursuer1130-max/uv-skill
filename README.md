@@ -107,6 +107,10 @@ node scripts/uv_hybrid.cjs license
 
 
 ## 19100 新扫描监听与已确认计划投递
-普通 serve 绑定三张图时，call watch-locate 等待启动请求之后的整台 PNG 更新 30 秒，检查写入稳定、PNG 结束标记后执行定位。不会触发机头。call scan 仍不支持。未签名及重放请求返回 403，使用 call 客户端自动签名。
+普通 serve 绑定三张图时，call watch-locate 等待启动请求之后的整台 PNG 更新 30 秒，检查写入稳定、PNG 结束标记后执行定位。不会触发机头。普通模式不触发扫描。未签名及重放请求返回 403，使用 call 客户端自动签名。
 只有按 references/port-only.md 完成具体 PRN 现场验收、plan 和单次 confirm 后，才可停止普通服务，另用 `node scripts/uv_port.cjs serve-plan 计划ID` 绑定唯一已确认计划。此时签名客户端 `node scripts/uv_port.cjs call print` 可能立即触发生产，仅允许执行一次。通过既有 submit 复核许可、计划、时效和接收端，禁止重新投递。用 call receipt 查询，异常只核对回执。网络接口不能创建、确认、改选计划或传入路径。文件传输不能证明实物打印完成。
 
+
+
+## Windows UI Automation
+仅对 PrintExp 允许 Windows UI Automation。普通服务 call controls 只读。仅在现场确认空闲、净空、间隙、联锁和单次扫描授权后，用 serve-scan "当前整台扫描PNG绝对路径" ONE_SCAN_READY 单独启动，两分钟内 call scan 仅一次。按控件名和 ID 定位，调用标准 Windows 按钮消息，可能立即运动。未经实机验证。只在新完成日志和新文件同时出现后报告观察到扫描，异常禁止自动重试。禁止调用内部 scan-once、坐标点击或自动打印。

@@ -187,19 +187,74 @@ async function watchLocate(files){
   }
   return {status:'no_new_scan',newScanFile:false,scanTriggered:false};
 }
-function serveGateway(files,planId=null){
+async function uiControl(scan,file,binding){
+  const t=target.inventory();
+  check(t.ready,'TARGET_NOT_READY');
+  if(scan)check(binding===t.binding&&!jobs.pending(),'SCAN_BINDING_CHANGED');
+  const ps=String.raw`
+$ErrorActionPreference='Stop'
+[Console]::OutputEncoding=[Text.Encoding]::UTF8
+Add-Type -AssemblyName UIAutomationClient,UIAutomationTypes
+$a=[Windows.Automation.AutomationElement]
+$p=Get-Process PrintExp_X64
+if(@($p).Count -ne 1 -or $p.Id -ne [int]$env:UV_PID -or !$p.Responding){throw 'PROCESS'}
+$w=$a::FromHandle($p.MainWindowHandle)
+if(!$w.Current.IsEnabled -or $w.Current.Name -ne 'PrintExp'){throw 'WINDOW'}
+$nodes=$w.FindAll([Windows.Automation.TreeScope]::Descendants,[Windows.Automation.Condition]::TrueCondition)
+$items=@()
+foreach($n in $nodes){
+ $c=$n.Current
+ if($c.AutomationId -eq '11027' -and $c.IsEnabled){throw 'BUSY'}
+ if($c.AutomationId -in @('17070','17098','17075','17061') -and $c.ClassName -eq 'Button' -and $c.ProcessId -eq $p.Id){
+ $items+=[pscustomobject]@{id=$c.AutomationId;name=$c.Name;available=($c.IsEnabled -and !$c.IsOffscreen)}
+ if($c.AutomationId -eq '17070'){$button=$n}
+ }
+}
+if($env:UV_ACTION -eq 'inspect'){ConvertTo-Json -InputObject $items -Compress;exit}
+Add-Type @"
+using System;
+using System.Runtime.InteropServices;
+public class ScanButton {
+[DllImport("user32.dll")]public static extern IntPtr SendMessageTimeout(IntPtr h,uint m,IntPtr w,IntPtr l,uint flags,uint ms,out UIntPtr result);
+}
+"@
+$c=$button.Current
+$filter=New-Object Windows.Automation.PropertyCondition($a::ProcessIdProperty,[int]$p.Id)
+if($a::RootElement.FindAll([Windows.Automation.TreeScope]::Children,$filter).Count -ne 1 -or @($items|Where-Object id -eq '17070').Count -ne 1 -or $c.Name -ne '开始扫描' -or !$c.IsEnabled -or $c.IsOffscreen -or !$w.Current.IsEnabled -or !$c.NativeWindowHandle){throw 'BUTTON'}
+$result=[UIntPtr]::Zero
+if([ScanButton]::SendMessageTimeout([IntPtr]$c.NativeWindowHandle,245,[IntPtr]::Zero,[IntPtr]::Zero,2,5000,[ref]$result) -eq [IntPtr]::Zero){throw 'UNKNOWN'}
+`;
+  const before=scan?io.statSync(file).mtimeMs:0, start=Date.now();
+  const r=require('node:child_process').spawnSync(path.join(process.env.SystemRoot,'System32/WindowsPowerShell/v1.0/powershell.exe'),['-NoProfile','-NonInteractive','-EncodedCommand',Buffer.from(ps,'utf16le').toString('base64')],{encoding:'utf8',windowsHide:true,timeout:20000,env:{...process.env,UV_PID:String(t.app.id),UV_ACTION:scan?'scan':'inspect'}});
+  check(r.status===0,scan?'SCAN_UNVERIFIED_NO_RETRY':'UIA_UNAVAILABLE');
+  if(!scan)return {controls:JSON.parse(r.stdout.replace(/^\uFEFF/,''))};
+  let prev=0;
+  while(Date.now()-start<90000){
+    await new Promise(done=>setTimeout(done,1500));
+    const m=io.statSync(file).mtimeMs;
+    const finished=events.snapshot(t.root).main.events?.some(e=>e.kind==='scan_finished'&&Date.parse(e.time)>=start);
+    if(finished&&m>before&&m>=start&&m===prev)return {status:'scan_observed',automaticRetry:false};
+    prev=m;
+  }
+  throw Error('SCAN_UNVERIFIED_NO_RETRY');
+}
+
+function serveGateway(files,planId=null,scanBinding=null){
   if(planId!==null){
     const receipt=jobs.receipt(planId);
     check(receipt.confirmed&&!receipt.attempted&&!jobs.pending(),'CONFIRMED_UNUSED_PLAN_REQUIRED');
   }
 
 
-  check(files.length===0||files.length===3,'GATEWAY_INPUTS');
+  check(files.length===0||files.length===3||(scanBinding&&files.length===1),'GATEWAY_INPUTS');
   for(const p of files)check(/^[a-z]:[\\/]/i.test(p)&&io.lstatSync(p).isFile(),'LOCAL_INPUT_REQUIRED');
   const key=crypt.randomBytes(32),used=new Map();
   const commands=new Map(['status','queue','camera','apps'].map(k=>[k,[k]]));
-  if(files.length)commands.set('locate',['vision','locate',...files]);
-  if(files.length)commands.set('watch-locate',['watch-locate',...files]);
+  commands.set('controls',['controls']);
+  const expires=Date.now()+120000;
+  if(scanBinding)commands.set('scan',['scan-once',files[0],scanBinding]);
+  if(files.length===3)commands.set('locate',['vision','locate',...files]);
+  if(files.length===3)commands.set('watch-locate',['watch-locate',...files]);
   if(planId){commands.set('print',['submit',planId]);commands.set('receipt',['receipt',planId]);}
   let busy=false,spent=false;
   const server=http.createServer({requestTimeout:5000,headersTimeout:5000,maxHeaderSize:2048},(req,res)=>{
@@ -221,9 +276,10 @@ function serveGateway(files,planId=null){
       res.setHeader('X-UV-Reply',mac(key,token+data));res.writeHead(status);res.end(data);
     };
     const action=req.url.slice(4);
-    if(action==='capabilities')return reply(200,{actions:[...commands.keys(),'capabilities','stop'],machineControl:false,prnPlan:planId});
+    if(action==='capabilities')return reply(200,{actions:[...commands.keys(),'capabilities','stop'],machineControl:!!scanBinding,prnPlan:planId});
     if(busy)return reply(409,{error:'BUSY'});
     if(action==='stop'){reply(200,{stopped:true});server.close();return;}
+    if(action==='scan'&&scanBinding){if(spent||Date.now()>expires)return reply(409,{error:'SCAN_NOT_ARMED'});spent=true;}
     if(action==='print'){
       if(!planId)return reply(409,{error:'NO_BOUND_CONFIRMED_PRN',executed:false});
       if(spent)return reply(409,{error:'CHECK_RECEIPT',automaticRetry:false});
@@ -231,6 +287,7 @@ function serveGateway(files,planId=null){
     }
     if(!commands.has(action))return reply(501,{error:'NOT_EXPOSED',executed:false});
     busy=true;
+    if(action==='scan'){Promise.resolve().then(()=>{startup();return uiControl(true,files[0],scanBinding)}).then(v=>reply(200,v),()=>reply(422,{error:'SCAN_UNVERIFIED_NO_RETRY',automaticRetry:false})).finally(()=>{busy=false});return;}
     require('node:child_process').execFile(process.execPath,[__filename,...commands.get(action)],
       {windowsHide:true,timeout:135000,maxBuffer:65536,encoding:'utf8'},(err,stdout,stderr)=>{
         busy=false;
@@ -250,7 +307,7 @@ function serveGateway(files,planId=null){
         const cleanup=()=>{try{if(io.readFileSync(apiKeyFile).equals(key))io.unlinkSync(apiKeyFile);}catch{}};
         server.once('close',cleanup);process.once('exit',cleanup);
         const timer=setTimeout(()=>server.close(),3600000);timer.unref();
-        resolve({listening:apiHost+':'+apiPort,expiresInSeconds:3600,machineControl:false,prnPlan:planId});
+        resolve({listening:apiHost+':'+apiPort,expiresInSeconds:3600,machineControl:!!scanBinding,prnPlan:planId});
       }catch{server.close();reject(Error('KEY_SETUP_FAILED'));}
     });
   });
@@ -315,6 +372,13 @@ async function runOperation(op,argv) {
     }
 
     case 'watch-locate': requireArgs(3);return watchLocate(argv);
+    case 'controls': requireArgs(0);return uiControl(false);
+    case 'serve-scan': {
+      requireArgs(2);check(argv[1]==='ONE_SCAN_READY','OPERATOR_REQUIRED');
+      const t=target.inventory();check(t.ready&&!jobs.pending(),'TARGET_NOT_READY');
+      return serveGateway([argv[0]],null,t.binding);
+    }
+
     case 'serve-plan': requireArgs(1);return serveGateway([],argv[0]);
     case 'serve': return serveGateway(argv);
     case 'call': requireArgs(1);return gatewayCall(argv[0]);
@@ -456,3 +520,4 @@ if(require.main===module) command(process.argv.slice(2)).then(r=>console.log(JSO
       ...(submit?{transport:e.outcome||'check_receipt',automaticRetry:false}:{})}));
     process.exitCode=1;
   });
+
